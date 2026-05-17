@@ -1,0 +1,2144 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: transparent;
+      font-family: var(--font);
+    }
+
+    /* ── Twitch overlay — panekopanko ────────────────────── */
+    #chat-column {
+      position: absolute;
+      right:  var(--chat-right);
+      bottom: var(--chat-bottom);
+      width:  var(--chat-width);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 1;
+      /* Fully transparent throughout the modules area, then feather in over 40px below */
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0px, transparent var(--chat-fade), black calc(var(--chat-fade) + 40px));
+      mask-image:         linear-gradient(to bottom, transparent 0px, transparent var(--chat-fade), black calc(var(--chat-fade) + 40px));
+    }
+
+    #chat {
+      display: flex;
+      flex-direction: column;
+      gap: var(--gap);
+    }
+
+    .msg {
+      position: relative;
+      background: var(--bubble-bg);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      padding: var(--pad);
+      color: var(--text);
+      word-break: break-word;
+      background-image: var(--scanlines);
+      animation: paneko-enter var(--enter-dur) var(--enter-ease) both;
+      will-change: transform, opacity;
+      --bar: var(--bar-default);
+    }
+
+    .msg.broadcaster { --bar: var(--bar-broadcaster); }
+    .msg.moderator   { --bar: var(--bar-mod); }
+    .msg.vip         { --bar: var(--bar-vip); }
+    .msg.subscriber  { --bar: var(--bar-sub); }
+    .msg.follow      { --bar: var(--bar-follow); }
+    .msg.sub         { --bar: var(--bar-sub); }
+    .msg.cheer       { --bar: var(--bar-cheer); }
+    .msg.raid        { --bar: var(--bar-raid); }
+    .msg.redeem      { --bar: var(--bar-redeem); }
+
+    .msg.alert::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: linear-gradient(
+        100deg,
+        transparent            0%,
+        rgba(139, 92, 246, .30) 30%,
+        rgba(217, 70, 239, .22) 52%,
+        rgba(236, 72, 153, .28) 72%,
+        transparent           100%
+      );
+      background-size: 300% 100%;
+      animation: fresh-glow var(--fresh-dur) ease-out forwards;
+      pointer-events: none;
+    }
+
+    @keyframes fresh-glow {
+      0%   { opacity: 0;    background-position: 160% 0; }
+      18%  { opacity: 1;    background-position:  90% 0; }
+      60%  { opacity: .75;  background-position:  20% 0; }
+      100% { opacity: 0;    background-position: -40% 0; }
+    }
+
+    .msg::before {
+      content: '';
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: var(--bar-w);
+      background: var(--bar);
+      border-radius: 99px 0 0 99px;
+    }
+
+    .msg .meta {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-bottom: 2px;
+    }
+
+    .msg .name {
+      font-weight: 700;
+      font-size: var(--name-size);
+      letter-spacing: 0.04em;
+      line-height: 1;
+    }
+
+    .msg .badge {
+      font-size: 8px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 1px 5px;
+      border-radius: 3px;
+      line-height: 1.6;
+    }
+
+    .msg.broadcaster .badge { color: var(--badge-broadcaster-t); background: var(--badge-broadcaster-b); }
+    .msg.moderator   .badge { color: var(--badge-mod-t);         background: var(--badge-mod-b); }
+    .msg.vip         .badge { color: var(--badge-vip-t);         background: var(--badge-vip-b); }
+    .msg.subscriber  .badge { color: var(--badge-sub-t);         background: var(--badge-sub-b); }
+
+    .msg .text {
+      font-size: var(--text-size);
+      line-height: 1.45;
+      color: var(--text);
+    }
+
+    .msg:not(.alert) {
+      background: none;
+      background-image: none;
+      padding: 0;
+      border-radius: 0;
+      display: block;
+    }
+
+    .msg:not(.alert)::before { display: none; }
+
+    /* Badge snapped directly to the left of the text bubble inside msg-body-row */
+    .msg-badge-col {
+      flex-shrink: 0;
+      width: var(--badge-icon-size);
+      display: flex;
+      align-items: center;
+      align-self: center;
+    }
+
+    .msg-badge-icon {
+      width: var(--badge-icon-size);
+      height: var(--badge-icon-size);
+      border-radius: 4px;
+      display: block;
+    }
+
+    .msg-badge-first {
+      width: var(--badge-icon-size);
+      height: var(--badge-icon-size);
+      color: #fcd34d;
+      display: block;
+    }
+
+    .msg-content {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 2px;
+    }
+
+    #chat > .msg:nth-child(even) .msg-head {
+      background: var(--head-bg-alt);
+    }
+
+    .msg-head {
+      display: flex;
+      align-self: flex-end;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 5px;
+      padding: 4px 10px;
+      background: var(--head-bg);
+      color: var(--head-text);
+      border-radius: var(--radius);
+      max-width: 100%;
+      width: fit-content;
+    }
+
+    .msg-body-row {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      align-self: flex-end;
+      gap: 5px;
+      max-width: 100%;
+    }
+
+    .sub-badge-side {
+      flex-shrink: 0;
+      width: 18px;
+      height: 18px;
+      border-radius: 3px;
+      display: block;
+      opacity: 0.85;
+    }
+
+    .msg-body {
+      display: block;
+      padding: var(--pad);
+      background: var(--body-bg);
+      color: var(--body-text);
+      border-radius: var(--radius);
+      font-size: var(--text-size);
+      line-height: 1.45;
+      word-break: break-word;
+      max-width: 100%;
+      width: fit-content;
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+    }
+
+    .msg-body::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      border-radius: inherit;
+      background: linear-gradient(
+        100deg,
+        transparent             0%,
+        rgba(139, 92, 246, .30) 30%,
+        rgba(217, 70, 239, .22) 52%,
+        rgba(236, 72, 153, .28) 72%,
+        transparent            100%
+      );
+      background-size: 300% 100%;
+      animation: fresh-glow var(--fresh-dur) ease-out forwards;
+      pointer-events: none;
+    }
+
+    .msg-body img.emote { vertical-align: -5px; }
+    .msg-body .emote-only img.emote { vertical-align: middle; }
+
+    .msg.alert {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .msg.alert .text {
+      font-size: calc(var(--text-size) - 1px);
+      color: var(--text-dim);
+    }
+
+    .msg .tag {
+      font-size: 8px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      border-radius: 3px;
+      flex-shrink: 0;
+      line-height: 1.6;
+    }
+
+    .msg.follow .tag { color: var(--chip-follow-t); background: var(--chip-follow-b); }
+    .msg.sub    .tag { color: var(--chip-sub-t);    background: var(--chip-sub-b); }
+    .msg.gift   .tag { color: var(--chip-gift-t);   background: var(--chip-gift-b); }
+    .msg.cheer  .tag { color: var(--chip-cheer-t);  background: var(--chip-cheer-b); }
+    .msg.raid   .tag { color: var(--chip-raid-t);   background: var(--chip-raid-b); }
+    .msg.redeem .tag { color: var(--chip-redeem-t); background: var(--chip-redeem-b); }
+
+    .msg.alert {
+      padding:   var(--alert-pad);
+      min-width: var(--alert-min-width);
+    }
+
+    .msg.follow,
+    .msg.sub    { background: var(--alert-bg-purple); }
+
+    .msg.raid,
+    .msg.gift   { background: var(--alert-bg-gradient); }
+
+    .msg.redeem { background: var(--alert-bg-redeem); }
+
+    /* ── Bits: burst scale up from centre ───────────────── */
+    @keyframes cheer-pop {
+      0%   { opacity: 0; transform: scale(0.45); }
+      62%  { opacity: 1; transform: scale(1.09); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    .msg.cheer {
+      animation: cheer-pop var(--cheer-dur) cubic-bezier(0.34, 1.56, 0.64, 1) both;
+      padding:   var(--cheer-pad);
+      min-width: var(--cheer-min-width);
+    }
+
+    /* ── Gift: drops in from above ───────────────────────── */
+    @keyframes gift-drop {
+      0%   { opacity: 0; transform: translateY(-22px) scale(0.88); }
+      55%  { transform: translateY(5px) scale(1.03); }
+      100% { opacity: 1; transform: none; }
+    }
+
+    .msg.gift {
+      animation: gift-drop var(--gift-dur) cubic-bezier(0.22, 1, 0.36, 1) both;
+      padding:   var(--gift-pad);
+      min-width: var(--gift-min-width);
+    }
+
+    .msg.alert.with-img::before,
+    .msg.alert.with-img::after  { display: none; }
+
+    .msg.alert.with-img {
+      flex-direction: column;
+      align-items: center;
+      background: none !important;
+      padding: 0;
+      gap: 4px;
+    }
+
+    .alert-img {
+      display: block;
+      width: var(--alert-img-width);
+      height: auto;
+      max-height: var(--alert-img-height);
+      object-fit: contain;
+      position: relative;
+      z-index: 2;
+    }
+
+    .msg.follow.with-img .alert-row { background: var(--alert-bg-purple); }
+    .msg.sub.with-img    .alert-row { background: var(--alert-bg-purple); }
+    .msg.gift.with-img   .alert-row { background: var(--alert-bg-gradient); }
+
+    .alert-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 14px;
+      border-radius: var(--radius);
+      position: relative;
+      z-index: 1;
+      overflow: hidden;
+      isolation: isolate;
+    }
+
+    .alert-row::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: linear-gradient(
+        100deg,
+        transparent             0%,
+        rgba(139, 92, 246, .30) 30%,
+        rgba(217, 70, 239, .22) 52%,
+        rgba(236, 72, 153, .28) 72%,
+        transparent            100%
+      );
+      background-size: 300% 100%;
+      animation: fresh-glow var(--fresh-dur) ease-out forwards;
+      pointer-events: none;
+    }
+
+    .msg .text img.emote {
+      height: var(--emote-size);
+      width: auto;
+      vertical-align: -5px;
+      display: inline;
+    }
+
+    .msg .text .emote-only {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .msg .text .emote-only img.emote {
+      height: var(--emote-only-size);
+      vertical-align: middle;
+    }
+
+    /* ── YouTube chat panel ──────────────────────────────── */
+    #yt-panel {
+      position: absolute;
+      left:   var(--yt-left);
+      bottom: var(--yt-bottom);
+      width:  var(--yt-width);
+      height: var(--yt-height);
+      pointer-events: none;
+    }
+
+    #yt-frame {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: transparent;
+    }
+
+    /* ── Modules panel ───────────────────────────────────── */
+    #top-modules {
+      position: absolute;
+      top:   var(--top-mod-top);
+      right: var(--chat-right);
+      width: var(--chat-width);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 10;
+    }
+
+    #modules {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .module {
+      border-radius: var(--radius);
+      overflow: hidden;
+      position: relative;
+      isolation: isolate;
+      animation: paneko-enter var(--enter-dur) var(--enter-ease) both;
+    }
+
+    .module-header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      background: var(--head-bg-alt);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--head-text);
+      opacity: 0.7;
+    }
+
+    .module-body {
+      padding: 10px 12px;
+      background: var(--head-bg);
+      color: var(--text);
+      font-size: var(--text-size);
+      line-height: 1.55;
+    }
+
+    .todo-list { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+    .todo-item { display: flex; align-items: baseline; gap: 7px; transition: opacity 0.45s ease 0.3s; }
+    .todo-num  { font-size: 8px; font-weight: 700; color: var(--text-dim); opacity: 0.5; flex-shrink: 0; min-width: 1ch; text-align: right; }
+    .todo-check { font-size: 10px; color: var(--text-dim); flex-shrink: 0; }
+    .todo-item.done .todo-text { text-decoration: line-through; opacity: 0.4; }
+    .todo-item.done .todo-check { color: #86efac; }
+    .todo-item.done .todo-num  { opacity: 0.25; }
+
+    /* Cross-off animation — line sweeps left→right, item fades */
+    .todo-text { position: relative; }
+    .todo-text::after {
+      content: '';
+      position: absolute;
+      left: 0; top: 50%;
+      height: 1.5px; width: 0;
+      background: #86efac;
+      border-radius: 1px;
+      pointer-events: none;
+    }
+    .todo-item.crossing .todo-text::after {
+      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      width: 100%;
+    }
+    .todo-item.crossing { opacity: 0.4; }
+
+    .poll-question { font-weight: 700; margin-bottom: 9px; }
+    .poll-option { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 7px; }
+    .poll-label { display: flex; align-items: center; gap: 5px; font-size: calc(var(--text-size) - 1px); grid-column: 1; }
+    .poll-num { font-size: 8px; font-weight: 700; background: var(--head-bg-alt); color: var(--head-text); padding: 1px 5px; border-radius: 3px; flex-shrink: 0; }
+    .poll-bar-wrap { grid-column: 1; height: 3px; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; }
+    .poll-bar { height: 100%; background: linear-gradient(90deg, var(--bar-default,#7dd3fc), #8b5cf6); border-radius: 2px; transition: width .4s ease; }
+    .poll-pct { grid-column: 2; grid-row: 1 / 3; align-self: center; font-size: 11px; font-weight: 700; color: var(--text-dim); }
+
+    .timer-row { display: flex; justify-content: space-between; align-items: center; }
+    .timer-row + .timer-row { margin-top: 7px; padding-top: 7px; border-top: 1px solid rgba(255,255,255,.06); }
+    .timer-label { font-size: calc(var(--text-size) - 1px); color: var(--text-dim); text-transform: capitalize; transition: color 0.15s ease; }
+    .timer-time  { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; color: var(--text); transition: color 0.15s ease; }
+
+    @keyframes timer-shine {
+      0%   { opacity: 0;   background-position: 220% 0; }
+      15%  { opacity: 1;   background-position: 110% 0; }
+      65%  { opacity: 0.9; background-position:  20% 0; }
+      100% { opacity: 0;   background-position: -60% 0; }
+    }
+    @keyframes timer-done-out {
+      0%,55% { opacity: 1; }
+      100%   { opacity: 0; }
+    }
+
+    /* Whole module turns gold, shines, then fades */
+    .module.timer-done {
+      animation: timer-done-out 1.6s ease forwards;
+      pointer-events: none;
+    }
+    .module.timer-done .module-header {
+      background: rgba(180, 110, 0, 0.85);
+      color: #fde047;
+      transition: background 0.1s ease, color 0.1s ease;
+    }
+    .module.timer-done .module-body {
+      background: rgba(80, 45, 0, 0.95);
+      transition: background 0.1s ease;
+    }
+
+    .timer-complete {
+      text-align: center;
+      font-size: 18px;
+      font-weight: 700;
+      color: #fde047;
+      letter-spacing: 0.06em;
+      padding: 4px 0;
+      text-shadow: 0 0 18px rgba(253, 224, 71, 0.7), 0 0 6px rgba(253, 224, 71, 0.5);
+    }
+
+    /* ── Spotify now-playing widget ──────────────────────── */
+    .spotify-track {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .spotify-art {
+      width: 46px; height: 46px;
+      border-radius: 4px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+    .spotify-art-ph {
+      width: 46px; height: 46px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      background: rgba(255,255,255,.08);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+    }
+    .spotify-info { flex: 1; min-width: 0; }
+    .spotify-title {
+      font-weight: 700;
+      font-size: var(--text-size);
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .spotify-artist {
+      font-size: calc(var(--text-size) - 1px);
+      color: var(--text-dim);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .spotify-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #1DB954;
+      flex-shrink: 0;
+      animation: spotify-pulse 2s ease-in-out infinite;
+    }
+    @keyframes spotify-pulse {
+      0%, 100% { opacity: 1;  transform: scale(1); }
+      50%       { opacity: .4; transform: scale(.7); }
+    }
+
+    /* ── Spotify iframe bar ──────────────────────────────── */
+    #spotify-bar {
+      width: 100%;
+      flex-shrink: 0;
+      overflow: hidden;
+      border-radius: 12px;
+      /* height set by JS after scale is known */
+    }
+
+    #spotify-iframe {
+      display: block;
+      border: none;
+      /* width/height/transform set by JS */
+    }
+
+    /* Holographic gold shine sweeps across the whole module box */
+    .module.timer-done::after {
+      content: '';
+      position: absolute; inset: 0; z-index: -1;
+      background: linear-gradient(
+        100deg,
+        transparent              0%,
+        rgba(253, 224,  71, .50) 25%,
+        rgba(255, 245, 150, .80) 50%,
+        rgba(253, 224,  71, .50) 75%,
+        transparent             100%
+      );
+      background-size: 300% 100%;
+      animation: timer-shine 0.9s ease-out forwards;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+<div id="yt-panel"><iframe id="yt-frame" allowtransparency="true"></iframe></div>
+<div id="top-modules"></div>
+<div id="chat-column">
+  <div id="chat"></div>
+</div>
+<script>
+// ════════════════════════════════════════════════════════════
+//  CONFIG — edit everything here
+// ════════════════════════════════════════════════════════════
+const CONFIG = {
+
+  // ── Connection ─────────────────────────────────────────
+  host: '127.0.0.1',
+  port: 8080,
+
+  // ── Canvas & position ──────────────────────────────────
+  chatWidth:  420,
+  chatRight:  20,
+  chatBottom: 20,
+
+  // ── Layout ─────────────────────────────────────────────
+  maxMessages:  22,
+  font:         'Noto Sans',
+  fontSize:     14,
+  nameFontSize: 12,
+  gap:          5,
+  padding:      '7px 12px 7px 13px',
+  barWidth:     3,
+  radius:       6,
+  scanlines:    true,
+  showBadges:   true,
+
+  showBadgeIcons: true,
+  badgeIconSize:  28,
+  badgeIconGap:   8,
+
+  enterAnim:     'bounce',
+  enterDuration: 320,
+
+  freshGlowDuration: 1800,
+
+  twitchUserId:  '',
+  emoteSize:     24,
+  emoteOnlySize: 52,
+
+  // ── YouTube overlay panel ───────────────────────────────
+  // Shows YouTube's native live chat in a panel on the left side.
+  // Set videoId here OR pass ?v=VIDEO_ID in the browser source URL.
+  // Leave videoId empty to hide the panel.
+  youtube: {
+    videoId:     '',     // 11-char YouTube video ID
+    panelLeft:   20,     // px from left edge of canvas
+    panelBottom: 20,     // px from bottom edge of canvas
+    panelWidth:  400,    // px
+    panelHeight: 600,    // px
+
+    // Colours injected into the YouTube chat iframe.
+    // These map to the CSS variables in the youtube-chat.css style.
+    colors: {
+      listenerNameBg:        '#8ccce3',
+      memberNameBg:          '#8ccce3',
+      listenerCommentBg:     '#ffffff',
+      listenerCommentBorder: '#8ccce3',
+      memberCommentBg:       '#ffffff',
+      memberCommentBorder:   '#8ccce3',
+      superchatNameBg:       '#9ed9ef',
+      superchatCommentBg:    '#8ccce3',
+      membershipNameBg:      '#9ed9ef',
+      membershipCommentBg:   '#8ccce3',
+    },
+  },
+
+  // ── YouTube via Streamer.bot ────────────────────────────
+  // When Streamer.bot is also connected to YouTube, it sends
+  // YouTube chat events alongside Twitch. Enable this to show
+  // YouTube messages in the Twitch overlay column on the right.
+  // Disable it if you only want YouTube chat in the left panel
+  // (to avoid showing YouTube messages twice).
+  youtubeStreamerbot:  true,
+  youtubeTag:         true,
+  youtubeMemberTag:   true,
+
+  // ── Colors ─────────────────────────────────────────────
+  colors: {
+    bubbleBg:     '#0a0418',
+    bubbleOpacity: 0.84,
+    text:         '#ede9fe',
+    textDim:      '#a78bca',
+    nameFallback: '#c084fc',
+
+    headBg:    '#0d0520',
+    headBgAlt: '#1e0a3c',
+    headText:  '#ffffff',
+    bodyBg:    '#ede9fe',
+    bodyText:  '#1a0a2e',
+
+    barDefault:     ['#7dd3fc', '#8b5cf6'],
+    barBroadcaster: ['#7dd3fc', '#8b5cf6'],
+    barMod:         ['#7dd3fc', '#8b5cf6'],
+    barVip:         ['#7dd3fc', '#8b5cf6'],
+    barSub:         ['#7dd3fc', '#8b5cf6'],
+    barFollow:      ['#7dd3fc', '#8b5cf6'],
+    barCheer:       ['#7dd3fc', '#8b5cf6'],
+    barRaid:        ['#7dd3fc', '#8b5cf6'],
+    barYoutube:     ['#ff4444', '#cc0000'],
+
+    badgeBroadcaster: ['#fda4c8', 'rgba(244,114,182,.18)'],
+    badgeMod:         ['#c4b5fd', 'rgba(139, 92,246,.18)'],
+    badgeVip:         ['#f0abfc', 'rgba(217, 70,239,.18)'],
+    badgeSub:         ['#d8b4fe', 'rgba(168, 85,247,.15)'],
+
+    chipFollow: ['#fcd34d', 'rgba(245,158, 11,.18)'],
+    chipSub:    ['#c4b5fd', 'rgba(139, 92,246,.18)'],
+    chipGift:   ['#93c5fd', 'rgba(  6,182,212,.22)'],
+    chipCheer:  ['#67e8f9', 'rgba(  6,182,212,.18)'],
+    chipRaid:   ['#fda4c8', 'rgba(236, 72,153,.18)'],
+    chipRedeem: ['#fde68a', 'rgba(245,158, 11,.22)'],
+
+    barRedeem: ['#f59e0b', '#f97316'],
+
+    alertBgPurple:   'rgba(139, 92, 246, 0.16)',
+    alertBgGradient: 'linear-gradient(105deg, rgba(6,182,212,.14), rgba(139,92,246,.18), rgba(236,72,153,.14))',
+    alertBgRedeem:   'rgba(245, 158, 11, 0.11)',
+
+    chipYoutube:       ['#ffffff', '#ff0000'],
+    chipYoutubeMember: ['#ffffff', '#1e7e34'],
+    alertBgSuperchat:  'rgba(255, 68, 68, 0.16)',
+    chipSuperchat:     ['#ffffff', 'rgba(255,68,68,.8)'],
+  },
+
+  alertPadding:  '13px 22px 13px 16px',
+  alertMinWidth: '300px',
+
+  // ── Bits & gift special sizing ─────────────────────────
+  cheerPadding:     '20px 30px 20px 22px',
+  cheerMinWidth:    '360px',
+  cheerDuration:    380,
+  giftPadding:      '20px 30px 20px 22px',
+  giftMinWidth:     '360px',
+  giftDuration:     480,
+
+  alertImages: {
+    folder: 'alerts',
+    images: [],
+  },
+  alertImageWidth:  '75%',
+  alertImageHeight: 300,
+
+  userBars: {},
+
+  // ── Spotify sticky bar ─────────────────────────────────
+  // Set enabled: true to pin the Spotify widget above the chat.
+  // The iframe loads the tawmae overlay and connects to the same
+  // Streamer.bot WebSocket this overlay uses.
+  spotify: {
+    enabled:  true,
+    url:      'https://tawmae.xyz/overlays/spotify-and-sb-style-1',
+    address:  '127.0.0.1',
+    port:     8080,
+    password: '',
+  },
+
+  // ── Modules ─────────────────────────────────────────────
+  modules: {
+    commandRole: 3,
+    topModTop: 20,
+  },
+
+  testKeys: {
+    chat:   '1',
+    follow: '2',
+    sub:    '3',
+    resub:  '4',
+    gift:   '5',
+    cheer:  '6',
+    raid:   '7',
+    redeem: '8',
+    spam:   '0',
+    all:    '9',
+  },
+};
+// ════════════════════════════════════════════════════════════
+//  End of CONFIG
+// ════════════════════════════════════════════════════════════
+
+
+// ── Animation definitions ───────────────────────────────────
+const ANIMS = {
+  bounce: {
+    css:   `from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}`,
+    ease:  'cubic-bezier(0.34,1.45,0.64,1)',
+  },
+  slide: {
+    css:   `from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}`,
+    ease:  'cubic-bezier(0.22,1,0.36,1)',
+  },
+  fade: {
+    css:   `from{opacity:0}to{opacity:1}`,
+    ease:  'ease',
+  },
+  pop: {
+    css:   `from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}`,
+    ease:  'cubic-bezier(0.34,1.56,0.64,1)',
+  },
+  glitch: {
+    css:   `0%{opacity:0;transform:translateX(-8px);filter:brightness(1.8) hue-rotate(20deg)}
+            25%{opacity:1;transform:translateX(4px);filter:brightness(1.4) hue-rotate(-15deg)}
+            55%{transform:translateX(-2px);filter:brightness(1.1)}
+            80%{transform:translateX(1px);filter:none}
+            100%{opacity:1;transform:none;filter:none}`,
+    ease:  'ease-out',
+  },
+  scan: {
+    css:   `from{opacity:0;clip-path:inset(0 100% 0 0)}to{opacity:1;clip-path:inset(0 0% 0 0)}`,
+    ease:  'cubic-bezier(0.22,1,0.36,1)',
+  },
+  drop: {
+    css:   `from{opacity:0;transform:translateY(-12px) scale(.98)}to{opacity:1;transform:none}`,
+    ease:  'cubic-bezier(0.34,1.3,0.64,1)',
+  },
+};
+
+
+// ── Helpers ─────────────────────────────────────────────────
+function hexAlpha(hex, a) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+function makeBar(v) {
+  if (!v) return 'transparent';
+  if (Array.isArray(v)) return v.length === 1
+    ? v[0]
+    : `linear-gradient(to bottom,${v[0]},${v[1]})`;
+  return v;
+}
+
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function tierStr(t) {
+  if (t === 3000 || t === '3000') return 'Tier 3';
+  if (t === 2000 || t === '2000') return 'Tier 2';
+  return 'Tier 1';
+}
+
+
+// ── Apply CONFIG → CSS custom properties ────────────────────
+function applyConfig() {
+  const r = document.documentElement;
+  const C = CONFIG.colors;
+
+  const fontSlug = CONFIG.font.replace(/ /g, '+');
+  const link = Object.assign(document.createElement('link'), {
+    rel: 'stylesheet',
+    href: `https://fonts.googleapis.com/css2?family=${fontSlug}:ital,wght@0,400;0,600;0,700;1,400&display=swap`,
+  });
+  document.head.appendChild(link);
+
+  r.style.setProperty('--chat-width',  CONFIG.chatWidth  + 'px');
+  r.style.setProperty('--chat-right',  CONFIG.chatRight  + 'px');
+  r.style.setProperty('--chat-bottom', CONFIG.chatBottom + 'px');
+
+  r.style.setProperty('--font',      `'${CONFIG.font}', sans-serif`);
+  r.style.setProperty('--text-size', CONFIG.fontSize + 'px');
+  r.style.setProperty('--name-size', CONFIG.nameFontSize + 'px');
+  r.style.setProperty('--gap',       CONFIG.gap + 'px');
+  r.style.setProperty('--pad',       CONFIG.padding);
+  r.style.setProperty('--bar-w',     CONFIG.barWidth + 'px');
+  r.style.setProperty('--radius',    CONFIG.radius + 'px');
+
+  r.style.setProperty('--bubble-bg', hexAlpha(C.bubbleBg, C.bubbleOpacity));
+  r.style.setProperty('--text',      C.text);
+  r.style.setProperty('--text-dim',  C.textDim);
+
+  r.style.setProperty('--head-bg',     C.headBg);
+  r.style.setProperty('--head-bg-alt', C.headBgAlt);
+  r.style.setProperty('--head-text',   C.headText);
+  r.style.setProperty('--body-bg',     C.bodyBg);
+  r.style.setProperty('--body-text',   C.bodyText);
+
+  r.style.setProperty('--scanlines', CONFIG.scanlines
+    ? 'repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(139,92,246,.025) 3px,rgba(139,92,246,.025) 4px)'
+    : 'none');
+
+  const bars = ['default','broadcaster','mod','vip','sub','follow','cheer','raid','redeem','youtube'];
+  bars.forEach(k => {
+    const key = 'bar' + k.charAt(0).toUpperCase() + k.slice(1);
+    r.style.setProperty(`--bar-${k}`, makeBar(C[key]));
+  });
+
+  [['broadcaster','Broadcaster'],['mod','Mod'],['vip','Vip'],['sub','Sub']].forEach(([slug, key]) => {
+    const chip = C['badge' + key] || ['#fff','rgba(255,255,255,.1)'];
+    r.style.setProperty(`--badge-${slug}-t`, chip[0]);
+    r.style.setProperty(`--badge-${slug}-b`, chip[1]);
+  });
+
+  ['follow','sub','gift','cheer','raid','redeem','youtube','youtubeMember','superchat'].forEach(k => {
+    const chip = C['chip' + k.charAt(0).toUpperCase() + k.slice(1)] || ['#fff','rgba(255,255,255,.1)'];
+    r.style.setProperty(`--chip-${k}-t`, chip[0]);
+    r.style.setProperty(`--chip-${k}-b`, chip[1]);
+  });
+
+  r.style.setProperty('--alert-bg-purple',    C.alertBgPurple);
+  r.style.setProperty('--alert-bg-gradient',  C.alertBgGradient);
+  r.style.setProperty('--alert-bg-redeem',    C.alertBgRedeem);
+  r.style.setProperty('--alert-bg-superchat', C.alertBgSuperchat);
+  r.style.setProperty('--alert-pad',       CONFIG.alertPadding);
+  r.style.setProperty('--alert-min-width', CONFIG.alertMinWidth);
+  r.style.setProperty('--cheer-pad',       CONFIG.cheerPadding);
+  r.style.setProperty('--cheer-min-width', CONFIG.cheerMinWidth);
+  r.style.setProperty('--cheer-dur',       CONFIG.cheerDuration + 'ms');
+  r.style.setProperty('--gift-pad',        CONFIG.giftPadding);
+  r.style.setProperty('--gift-min-width',  CONFIG.giftMinWidth);
+  r.style.setProperty('--gift-dur',        CONFIG.giftDuration + 'ms');
+  r.style.setProperty('--alert-img-width',    CONFIG.alertImageWidth);
+  r.style.setProperty('--alert-img-height',   CONFIG.alertImageHeight + 'px');
+  r.style.setProperty('--top-mod-top', (CONFIG.modules.topModTop ?? 20) + 'px');
+  r.style.setProperty('--chat-fade', '0px');
+
+  const anim = ANIMS[CONFIG.enterAnim] || ANIMS.bounce;
+  const styleEl = document.createElement('style');
+  styleEl.textContent = `@keyframes paneko-enter{${anim.css}}`;
+  document.head.appendChild(styleEl);
+  r.style.setProperty('--enter-dur',       CONFIG.enterDuration + 'ms');
+  r.style.setProperty('--enter-ease',      anim.ease);
+  r.style.setProperty('--fresh-dur',       CONFIG.freshGlowDuration + 'ms');
+  r.style.setProperty('--emote-size',      CONFIG.emoteSize     + 'px');
+  r.style.setProperty('--emote-only-size', CONFIG.emoteOnlySize + 'px');
+  r.style.setProperty('--badge-icon-size', CONFIG.badgeIconSize + 'px');
+  r.style.setProperty('--badge-gap',       CONFIG.badgeIconGap  + 'px');
+}
+
+function applyYoutubePanel() {
+  const r  = document.documentElement;
+  const yt = CONFIG.youtube;
+  r.style.setProperty('--yt-left',   yt.panelLeft   + 'px');
+  r.style.setProperty('--yt-bottom', yt.panelBottom + 'px');
+  r.style.setProperty('--yt-width',  yt.panelWidth  + 'px');
+  r.style.setProperty('--yt-height', yt.panelHeight + 'px');
+}
+
+
+// ── Chat DOM ─────────────────────────────────────────────────
+const chat = document.getElementById('chat');
+
+function add(classes, html) {
+  const div = document.createElement('div');
+  div.className = ['msg', ...classes.filter(Boolean)].join(' ');
+  div.innerHTML = html;
+  chat.appendChild(div);
+  trim();
+  return div;
+}
+
+function trim() {
+  if (chat.children.length <= CONFIG.maxMessages) return;
+  const el = chat.firstChild;
+  Object.assign(el.style, { transition: 'opacity .22s ease, transform .22s ease', opacity: '0', transform: 'translateY(-7px)' });
+  setTimeout(() => el?.remove(), 230);
+}
+
+function roleClass(m) {
+  if (m.role === 4) return 'broadcaster';
+  if (m.role === 3) return 'moderator';
+  if (m.role === 2) return 'vip';
+  if (m.subscriber)  return 'subscriber';
+  return '';
+}
+
+function badgeLabel(rc) {
+  if (!CONFIG.showBadges) return '';
+  const labels = { broadcaster: 'live', moderator: 'mod', vip: 'vip', subscriber: 'sub' };
+  return labels[rc] ? `<span class="badge">${labels[rc]}</span>` : '';
+}
+
+
+// ── Event router ─────────────────────────────────────────────
+function handleEvent(raw) {
+  if (!raw.event) return;
+  const { source } = raw.event;
+  if (source === 'Twitch') handleTwitchEvent(raw);
+  else if (source === 'YouTube' && CONFIG.youtubeStreamerbot) handleYouTubeEvent(raw);
+  else if (source === 'General') handleGeneralEvent(raw);
+}
+
+function handleGeneralEvent(raw) {
+  if (raw.event.type !== 'Custom') return;
+  const d = raw.data || {};
+  if (d.widget !== 'spotify') return;
+  if (!d.title && d.isPlaying === false) { hideModule('spotify'); return; }
+  showSpotify(d);
+}
+
+// ── Twitch event handler ─────────────────────────────────────
+function handleTwitchEvent(raw) {
+  const { type } = raw.event;
+  const d = raw.data || {};
+
+  switch (type) {
+    case 'ChatMessage': {
+      const m = d.message;
+      if (!m) return;
+      const rc      = roleClass(m);
+      const color   = m.role >= 2
+        ? esc(m.color || 'var(--name-fallback, #c084fc)')
+        : 'var(--head-text)';
+      const msgHtml  = renderMessage(m.message, m.emotes);
+      const badgeCol = getMainBadgeHTML(m);
+      const el = add([rc],
+        `<div class="msg-content">
+           <div class="msg-head">
+             <span class="name" style="color:${color}">${esc(m.displayName || m.username)}</span>
+             ${badgeLabel(rc)}
+           </div>
+           <div class="msg-body-row">
+             ${badgeCol}
+             <div class="msg-body">${msgHtml}</div>
+           </div>
+         </div>`
+      );
+      parseCommand(m);
+      pollVote(m.userId, m.message);
+      const uname = (m.username || '').toLowerCase();
+      const userBarKey = Object.keys(CONFIG.userBars).find(k => k.toLowerCase() === uname);
+      if (userBarKey) el.style.setProperty('--bar', makeBar(CONFIG.userBars[userBarKey]));
+      break;
+    }
+    case 'Follow': {
+      const img = randomAlertImg();
+      add(['alert', 'follow', ...(img ? ['with-img'] : [])],
+        alertHTML('✦', 'follow', `${esc(d.displayName || d.userName)} just followed`)
+      );
+      break;
+    }
+    case 'Sub': {
+      const tier = tierStr(d.tier);
+      const subMsg = {
+        'Tier 1': `${esc(d.displayName || d.userName)} just subscribed`,
+        'Tier 2': `${esc(d.displayName || d.userName)} subscribed at Tier 2`,
+        'Tier 3': `${esc(d.displayName || d.userName)} subscribed at Tier 3 ✦`,
+      }[tier] || `${esc(d.displayName || d.userName)} subscribed`;
+      const img = randomAlertImg();
+      add(['alert', 'sub', ...(img ? ['with-img'] : [])],
+        alertHTML('◈', tier, subMsg)
+      );
+      break;
+    }
+    case 'ReSub': {
+      const tier   = tierStr(d.tier);
+      const months = d.cumulativeMonths || '?';
+      const resubMsg = {
+        'Tier 1': `${esc(d.displayName || d.userName)} · ${months} month${months !== 1 ? 's' : ''}`,
+        'Tier 2': `${esc(d.displayName || d.userName)} · ${months} month${months !== 1 ? 's' : ''} · Tier 2`,
+        'Tier 3': `${esc(d.displayName || d.userName)} · ${months} month${months !== 1 ? 's' : ''} · Tier 3 ✦`,
+      }[tier] || `${esc(d.displayName || d.userName)} · ${months} months`;
+      const img = randomAlertImg();
+      add(['alert', 'sub', ...(img ? ['with-img'] : [])],
+        alertHTML('◈', 'resub', resubMsg)
+      );
+      break;
+    }
+    case 'GiftSub':
+    case 'GiftBomb': {
+      const n    = d.gifts || d.totalSubsGifted || 1;
+      const tier = tierStr(d.tier);
+      const giftMsg = {
+        'Tier 1': `${esc(d.displayName || d.userName)} gifted ${n} sub${n !== 1 ? 's' : ''}`,
+        'Tier 2': `${esc(d.displayName || d.userName)} gifted ${n} Tier 2 sub${n !== 1 ? 's' : ''}`,
+        'Tier 3': `${esc(d.displayName || d.userName)} gifted ${n} Tier 3 sub${n !== 1 ? 's' : ''} ✦`,
+      }[tier] || `${esc(d.displayName || d.userName)} gifted ${n} sub${n !== 1 ? 's' : ''}`;
+      const img = randomAlertImg();
+      add(['alert', 'gift', ...(img ? ['with-img'] : [])],
+        alertHTML('◈', 'gift', giftMsg)
+      );
+      break;
+    }
+    case 'Cheer':
+      add(['alert','cheer'],
+        `<span class="tag">◆ bits</span>
+         <span class="text">${esc(d.displayName || d.userName)} cheered ${d.bits} bits</span>`
+      );
+      break;
+    case 'Raid':
+      add(['alert','raid'],
+        `<span class="tag">⚡ raid</span>
+         <span class="text">${esc(d.displayName || d.userName)} raiding · ${d.viewerCount} viewers</span>`
+      );
+      break;
+    case 'Reward':
+    case 'RewardRedemption': {
+      const name  = esc(d.displayName || d.userName || 'Someone');
+      const title = esc(d.reward?.title  || d.rewardTitle  || 'a reward');
+      const cost  = d.reward?.cost   ?? d.rewardCost  ?? '?';
+      const input = (d.userInput || '').trim();
+      add(['alert','redeem'],
+        `<span class="tag">⭐ redeem</span>
+         <span class="text">${name} redeemed <strong>${title}</strong> for ${esc(String(cost))} Points${input ? ` · ${esc(input)}` : ''}</span>`
+      );
+      break;
+    }
+  }
+}
+
+// ── YouTube via Streamer.bot handler ─────────────────────────
+function handleYouTubeEvent(raw) {
+  const { type } = raw.event;
+  const d = raw.data || {};
+  const m = d.message || d;
+
+  switch (type) {
+    case 'Message': {
+      const name      = esc(m.displayName || m.username || m.name || m.author || '');
+      const isMember  = m.isMember || false;
+      const msgHtml   = esc(m.message || '');
+      const chip = isMember && CONFIG.youtubeMemberTag
+        ? `<span class="badge" style="color:var(--chip-youtubeMember-t);background:var(--chip-youtubeMember-b)">member</span>`
+        : CONFIG.youtubeTag
+          ? `<span class="badge" style="color:var(--chip-youtube-t);background:var(--chip-youtube-b)">yt</span>`
+          : '';
+      const el = add([isMember ? 'subscriber' : ''],
+        `<div class="msg-content">
+           <div class="msg-head">
+             <span class="name">${name}</span>
+             ${chip}
+           </div>
+           <div class="msg-body-row">
+             <div class="msg-body">${msgHtml}</div>
+           </div>
+         </div>`
+      );
+      el.style.setProperty('--bar', makeBar(CONFIG.colors.barYoutube));
+      break;
+    }
+    case 'SuperChat': {
+      const name   = esc(m.displayName || m.username || m.name || m.author || '');
+      const amount = m.amount != null ? `${m.currency || ''}${m.amount}` : '';
+      const text   = esc(m.message || '');
+      const el = add(['alert', 'superchat'],
+        `<span class="tag" style="color:var(--chip-superchat-t);background:var(--chip-superchat-b)">💰 superchat</span>
+         <span class="text"><strong>${name}</strong>${amount ? ` · ${esc(amount)}` : ''}${text ? ` — ${text}` : ''}</span>`
+      );
+      el.style.setProperty('background', 'var(--alert-bg-superchat)');
+      el.style.setProperty('--bar', makeBar(CONFIG.colors.barYoutube));
+      break;
+    }
+    case 'NewMember': {
+      const name = esc(m.displayName || m.username || m.name || m.author || '');
+      const tier = esc(m.levelName || m.tier || '');
+      add(['alert', 'sub'],
+        `<span class="tag">◈ member</span>
+         <span class="text">${name} just became a member${tier ? ` · ${tier}` : ''}</span>`
+      );
+      break;
+    }
+    case 'MemberMilestone': {
+      const name   = esc(m.displayName || m.username || m.name || m.author || '');
+      const months = m.months || m.totalMonths || '?';
+      add(['alert', 'sub'],
+        `<span class="tag">◈ milestone</span>
+         <span class="text">${name} · ${months} month${months !== 1 ? 's' : ''}</span>`
+      );
+      break;
+    }
+  }
+}
+
+
+// ── Alert images ─────────────────────────────────────────────
+let ALERT_IMAGES = [];
+
+async function discoverAlertImages(folder) {
+  try {
+    const res = await fetch(folder + '/manifest.json');
+    if (!res.ok) return [];
+    const names = await res.json();
+    return names.map(n => folder + '/' + n);
+  } catch {
+    return [];
+  }
+}
+
+async function loadAlertImages() {
+  const cfg = CONFIG.alertImages;
+  if (!cfg) return;
+  if (cfg.images && cfg.images.length) {
+    ALERT_IMAGES = cfg.images.map(f => cfg.folder + '/' + f);
+  } else {
+    ALERT_IMAGES = await discoverAlertImages(cfg.folder);
+  }
+  console.log(`[multichat] alert images: ${ALERT_IMAGES.length} loaded`);
+}
+
+function randomAlertImg() {
+  if (!ALERT_IMAGES.length) return null;
+  return ALERT_IMAGES[Math.floor(Math.random() * ALERT_IMAGES.length)];
+}
+
+function alertHTML(tag, label, text) {
+  const img = randomAlertImg();
+  if (img) {
+    return `<img class="alert-img" src="${img}" alt="">
+            <div class="alert-row">
+              <span class="tag">${tag} ${label}</span>
+              <span class="text">${text}</span>
+            </div>`;
+  }
+  return `<span class="tag">${tag} ${label}</span>
+          <span class="text">${text}</span>`;
+}
+
+
+// ── Left badge icons ──────────────────────────────────────────
+const _BADGE_CDN = {
+  broadcaster: 'https://static-cdn.jtvnw.net/badges/v1/5527c58c-fb7d-422d-b71b-f309dcb85cc1/2',
+  moderator:   'https://static-cdn.jtvnw.net/badges/v1/3267646d-33f0-4b17-b3df-f923a41db1d0/2',
+  vip:         'https://static-cdn.jtvnw.net/badges/v1/b817aba4-fad8-49e2-b88a-7cc744dfa6ec/2',
+  subscriber:  'https://static-cdn.jtvnw.net/badges/v1/5527c58c-fb7d-422d-b71b-f309dcb85cc1/2',
+};
+
+const _FIRST_MSG_SVG =
+  `<svg class="msg-badge-icon msg-badge-first" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+     <path d="M12 2l2.9 6 6.6.95-4.75 4.63 1.12 6.52L12 17.25l-5.87 3.85
+              1.12-6.52L2.5 8.95 9.1 8Z" fill="currentColor"/>
+   </svg>`;
+
+function getMainBadgeHTML(m) {
+  if (!CONFIG.showBadgeIcons) return '';
+  const badges = m.badges || [];
+  const badgeUrl = type => {
+    const b = badges.find(b => b.name === type);
+    return (b && b.imageUrl) || _BADGE_CDN[type] || null;
+  };
+  let url = null, label = '';
+  if (m.role === 4 || badges.some(b => b.name === 'broadcaster')) {
+    url = badgeUrl('broadcaster'); label = 'broadcaster';
+  } else if (m.role === 3 || badges.some(b => b.name === 'moderator')) {
+    url = badgeUrl('moderator');   label = 'moderator';
+  } else if (m.role === 2 || badges.some(b => b.name === 'vip')) {
+    url = badgeUrl('vip');         label = 'vip';
+  } else if (m.subscriber || badges.some(b => b.name === 'subscriber')) {
+    url = badgeUrl('subscriber');  label = 'subscriber';
+  } else if (m.firstMessage) {
+    return `<div class="msg-badge-col" title="First message">${_FIRST_MSG_SVG}</div>`;
+  } else {
+    return '';
+  }
+  if (!url) return '';
+  return `<div class="msg-badge-col">
+    <img class="msg-badge-icon" src="${url}" alt="${label}" title="${label}">
+  </div>`;
+}
+
+function getSubBadgeHTML(m) {
+  if (!CONFIG.showBadgeIcons) return '';
+  // Don't show a sub badge alongside broadcaster / mod / vip — they already have a role icon
+  if (m.role >= 2) return '';
+  const isSubscriber = m.subscriber || (m.badges || []).some(b => b.name === 'subscriber');
+  if (!isSubscriber) return '';
+  const b = (m.badges || []).find(b => b.name === 'subscriber');
+  const url = (b && b.imageUrl) || _BADGE_CDN.subscriber;
+  return `<img class="sub-badge-side" src="${url}" alt="subscriber" title="subscriber">`;
+}
+
+
+// ── Emote engine ─────────────────────────────────────────────
+const EMOTES = new Map();
+
+async function _fetchJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  return r.json();
+}
+
+async function load7tvGlobal() {
+  try {
+    const data = await _fetchJSON('https://7tv.io/v3/emote-sets/global');
+    for (const e of (data.emotes || [])) {
+      EMOTES.set(e.name, `https:${e.data.host.url}/1x.webp`);
+    }
+    console.log(`[multichat] 7TV global: ${data.emotes?.length ?? 0} emotes`);
+  } catch (err) {
+    console.warn('[multichat] 7TV global load failed:', err);
+  }
+}
+
+async function load7tvChannel(userId) {
+  if (!userId) return;
+  try {
+    const data   = await _fetchJSON(`https://7tv.io/v3/users/twitch/${userId}`);
+    const emotes = data.emote_set?.emotes || [];
+    for (const e of emotes) {
+      EMOTES.set(e.name, `https:${e.data.host.url}/1x.webp`);
+    }
+    console.log(`[multichat] 7TV channel: ${emotes.length} emotes`);
+  } catch (err) {
+    console.warn('[multichat] 7TV channel load failed:', err);
+  }
+}
+
+async function loadEmotes() {
+  await load7tvGlobal();
+  let uid = CONFIG.twitchUserId;
+  if (!uid && CONFIG.channel && CONFIG.channel !== 'your_channel_name') {
+    try {
+      const txt = await fetch(`https://decapi.me/twitch/id/${CONFIG.channel}`).then(r => r.text());
+      if (/^\d+$/.test(txt.trim())) uid = txt.trim();
+    } catch {}
+  }
+  if (uid) await load7tvChannel(uid);
+}
+
+function _emoteImg(url, name) {
+  return `<img class="emote" src="${url}" alt="${esc(name)}" title="${esc(name)}">`;
+}
+
+function _renderSegment(text) {
+  const tokens   = text.split(/(\s+)/);
+  const nonSpace = tokens.filter(t => t && !/^\s+$/.test(t));
+  let onlyEmotes = nonSpace.length > 0;
+  const html = tokens.map(t => {
+    if (!t || /^\s+$/.test(t)) return t;
+    const url = EMOTES.get(t);
+    if (url) return _emoteImg(url, t);
+    onlyEmotes = false;
+    return esc(t);
+  }).join('');
+  return { html, onlyEmotes };
+}
+
+function renderMessage(text, sbEmotes) {
+  if (!text) return '';
+  const twitchEmotes = (sbEmotes || [])
+    .filter(e => e.id != null && e.startIndex != null)
+    .sort((a, b) => a.startIndex - b.startIndex);
+  let html = '', pos = 0, allEmotes = true, hasContent = false;
+  for (const emote of twitchEmotes) {
+    if (emote.startIndex > pos) {
+      const seg = _renderSegment(text.slice(pos, emote.startIndex));
+      html += seg.html;
+      if (!seg.onlyEmotes) allEmotes = false;
+      hasContent = true;
+    }
+    const url = emote.imageUrl
+      || `https://static-cdn.jtvnw.net/emoticons/v2/${emote.id}/default/dark/2.0`;
+    html       += _emoteImg(url, emote.name || '');
+    hasContent  = true;
+    pos         = emote.endIndex + 1;
+  }
+  if (pos < text.length) {
+    const seg = _renderSegment(text.slice(pos));
+    html += seg.html;
+    if (!seg.onlyEmotes) allEmotes = false;
+    if (seg.html.trim()) hasContent = true;
+  }
+  if (!hasContent) return esc(text);
+  return (allEmotes && hasContent)
+    ? `<span class="emote-only">${html}</span>`
+    : html;
+}
+
+
+// ════════════════════════════════════════════════════════════
+//  Modules
+// ════════════════════════════════════════════════════════════
+
+const topModPanel = document.getElementById('top-modules');
+
+function showModule(name, html) {
+  let el = topModPanel.querySelector(`[data-mod="${name}"]`);
+  const isNew = !el;
+  if (isNew) { el = document.createElement('div'); el.dataset.mod = name; }
+  el.className = 'module'; // reset any animation classes
+  el.innerHTML = html;
+  if (isNew) topModPanel.appendChild(el);
+  return el;
+}
+
+function hideModule(name) {
+  const el = document.querySelector(`[data-mod="${name}"]`);
+  if (!el) return;
+  Object.assign(el.style, { transition: 'opacity .22s ease, transform .22s ease', opacity: '0', transform: 'translateY(-6px)' });
+  setTimeout(() => { el.remove(); updateChatFade(); }, 250);
+}
+
+function modHeader(icon, label) {
+  return `<div class="module-header"><span>${icon}</span><span>${label}</span></div>`;
+}
+
+function cmdAnnounce(rest) {
+  if (!rest || rest === 'clear') { hideModule('announce'); return; }
+  showModule('announce', modHeader('📢', 'announcement') + `<div class="module-body">${esc(rest)}</div>`);
+}
+
+function cmdMission(rest) {
+  if (!rest || rest === 'clear') { hideModule('mission'); return; }
+  showModule('mission', modHeader('🎯', "today's mission") + `<div class="module-body">${esc(rest)}</div>`);
+}
+
+function cmdSeg(rest) {
+  if (!rest || rest === 'clear') { hideModule('seg'); return; }
+  showModule('seg', modHeader('▶', 'next segment') + `<div class="module-body">${esc(rest)}</div>`);
+}
+
+let _todo = [];
+
+function _todoFind(args) {
+  const n = parseInt(args);
+  if (!isNaN(n) && String(n) === args.trim()) return n - 1;
+  const q = args.toLowerCase();
+  return _todo.findIndex(it => it.text.toLowerCase().includes(q));
+}
+
+function cmdTodo(sub, args) {
+  if (!sub || sub === 'clear') { _todo = []; hideModule('todo'); return; }
+  if (sub === 'add') {
+    if (args) { _todo.push({ text: args, done: false }); renderTodo(); }
+    return;
+  }
+  const i = _todoFind(args);
+  if (sub === 'done') {
+    if (!_todo[i] || _todo[i].done) return;
+    _todo[i].done = true;
+    const li = topModPanel.querySelector(`.todo-list li:nth-child(${i + 1})`);
+    if (li) {
+      li.classList.add('crossing');
+      setTimeout(renderTodo, 500);
+    } else {
+      renderTodo();
+    }
+    return;
+  }
+  if (sub === 'undone') { if (_todo[i]) { _todo[i].done = false; renderTodo(); } return; }
+  if (sub === 'remove') { if (i >= 0)  { _todo.splice(i, 1);    renderTodo(); } return; }
+}
+
+function renderTodo() {
+  if (!_todo.length) { hideModule('todo'); return; }
+  const items = _todo.map((it, i) =>
+    `<li class="todo-item${it.done ? ' done' : ''}">
+       <span class="todo-num">${i + 1}</span>
+       <span class="todo-check">${it.done ? '✓' : '○'}</span>
+       <span class="todo-text">${esc(it.text)}</span>
+     </li>`
+  ).join('');
+  showModule('todo', modHeader('✅', 'todo') + `<ul class="module-body todo-list">${items}</ul>`);
+}
+
+let _poll = null;
+
+function cmdPoll(rest) {
+  if (!rest || rest === 'clear') { _poll = null; hideModule('poll'); return; }
+  const segs = rest.split('|').map(s => s.trim()).filter(Boolean);
+  if (segs.length < 2) return;
+  _poll = { question: segs[0], options: segs.slice(1), votes: {}, voters: new Set() };
+  renderPoll();
+}
+
+function renderPoll() {
+  if (!_poll) return;
+  const total = _poll.options.reduce((s, _, i) => s + (_poll.votes[i] || 0), 0) || 1;
+  const opts  = _poll.options.map((opt, i) => {
+    const pct = Math.round((_poll.votes[i] || 0) / total * 100);
+    return `<div class="poll-option">
+      <div class="poll-label"><span class="poll-num">${i + 1}</span>${esc(opt)}</div>
+      <div class="poll-bar-wrap"><div class="poll-bar" style="width:${pct}%"></div></div>
+      <span class="poll-pct">${pct}%</span>
+    </div>`;
+  }).join('');
+  showModule('poll', modHeader('📊', 'poll') +
+    `<div class="module-body"><div class="poll-question">${esc(_poll.question)}</div>${opts}</div>`);
+}
+
+function pollVote(userId, text) {
+  if (!_poll || !userId) return;
+  const n = parseInt(text?.trim());
+  if (n >= 1 && n <= _poll.options.length && !_poll.voters.has(userId)) {
+    _poll.voters.add(userId); _poll.votes[n - 1] = (_poll.votes[n - 1] || 0) + 1; renderPoll();
+  }
+}
+
+let _timers = {};
+
+function parseTimeDur(str) {
+  const p = str.split(':').map(Number);
+  if (p.length === 3) return p[0]*3600 + p[1]*60 + p[2];
+  if (p.length === 2) return p[0]*60 + p[1];
+  return parseInt(str) || 0;
+}
+
+function fmtTime(sec) {
+  const h = Math.floor(sec/3600), m = Math.floor((sec%3600)/60), s = sec%60;
+  return h > 0 ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+
+function cmdTimer(parts) {
+  const sub = parts[0]?.toLowerCase();
+  if (sub === 'clear') { const l = parts.slice(1).join(' '); l ? removeTimer(l) : clearTimers(); return; }
+  if (sub === 'stop')  { removeTimer(parts.slice(1).join(' ')); return; }
+  const label = parts[0], durStr = parts[1];
+  if (!label || !durStr) return;
+  const secs = parseTimeDur(durStr);
+  if (secs > 0) addTimer(label, secs);
+}
+
+function addTimer(label, secs) {
+  if (_timers[label]) clearInterval(_timers[label].iv);
+  _timers[label] = { label, end: Date.now() + secs*1000, iv: setInterval(tickTimers, 1000) };
+  tickTimers();
+}
+
+function removeTimer(label) {
+  if (_timers[label]) clearInterval(_timers[label].iv);
+  delete _timers[label];
+  Object.keys(_timers).length ? tickTimers() : hideModule('timers');
+}
+
+function clearTimers() {
+  Object.values(_timers).forEach(t => clearInterval(t.iv)); _timers = {}; hideModule('timers');
+}
+
+function tickTimers() {
+  const now = Date.now(), done = [];
+  const rows = Object.values(_timers).map(t => {
+    const left = Math.max(0, Math.ceil((t.end - now)/1000));
+    if (left === 0) done.push(t.label);
+    return `<div class="timer-row" data-label="${esc(t.label)}"><span class="timer-label">${esc(t.label)}</span><span class="timer-time">${fmtTime(left)}</span></div>`;
+  });
+  if (rows.length) showModule('timers', modHeader('⏱', 'timer') + `<div class="module-body">${rows.join('')}</div>`);
+  done.forEach(l => {
+    const mod = topModPanel.querySelector('.module[data-mod="timers"]');
+    if (mod) {
+      mod.innerHTML = modHeader('⏱', 'timer') +
+        `<div class="module-body"><div class="timer-complete">${esc(l)} — Complete!</div></div>`;
+      mod.classList.add('timer-done');
+    }
+    setTimeout(() => removeTimer(l), 1580);
+  });
+}
+
+// ── Spotify now-playing ──────────────────────────────────────
+function showSpotify(track) {
+  const art = track.albumArt
+    ? `<img class="spotify-art" src="${esc(track.albumArt)}" alt="">`
+    : `<div class="spotify-art-ph">♫</div>`;
+  showModule('spotify',
+    modHeader('♫', 'now playing') +
+    `<div class="module-body">
+       <div class="spotify-track">
+         ${art}
+         <div class="spotify-info">
+           <div class="spotify-title">${esc(track.title || 'Unknown')}</div>
+           <div class="spotify-artist">${esc(track.artist || '')}</div>
+         </div>
+         ${track.isPlaying !== false ? '<div class="spotify-dot"></div>' : ''}
+       </div>
+     </div>`
+  );
+  updateChatFade();
+}
+
+function cmdSong(rest) {
+  if (!rest || rest === 'clear') { hideModule('spotify'); return; }
+  const dash   = rest.indexOf(' - ');
+  const title  = dash >= 0 ? rest.slice(0, dash).trim() : rest.trim();
+  const artist = dash >= 0 ? rest.slice(dash + 3).trim() : '';
+  showSpotify({ title, artist, isPlaying: true });
+}
+
+function parseCommand(m) {
+  const text = m.message?.trim() || '';
+  if (!text.startsWith('!')) return;
+  if ((m.role || 0) < (CONFIG.modules.commandRole ?? 3)) return;
+  const space = text.indexOf(' ');
+  const cmd   = (space === -1 ? text.slice(1) : text.slice(1, space)).toLowerCase();
+  const rest  = space === -1 ? '' : text.slice(space + 1).trim();
+  const parts = rest.split(/\s+/);
+  switch (cmd) {
+    case 'announce': cmdAnnounce(rest); break;
+    case 'mission':  cmdMission(rest);  break;
+    case 'seg':      cmdSeg(rest);      break;
+    case 'todo':     cmdTodo(parts[0]?.toLowerCase(), parts.slice(1).join(' ')); break;
+    case 'poll':     cmdPoll(rest);     break;
+    case 'timer':    cmdTimer(parts);   break;
+    case 'song':     cmdSong(rest);     break;
+    case 'spotify':  cmdSpotifyBar(rest); break;
+  }
+}
+
+function cmdSpotifyBar(arg) {
+  const bar = document.getElementById('spotify-bar');
+  if (!bar) return;
+  const a = arg.toLowerCase();
+  const show = a === 'on' || a === 'show';
+  const hide = a === 'off' || a === 'hide';
+  const visible = bar.style.display !== 'none';
+  const next = hide ? false : show ? true : !visible;
+  if (next) {
+    bar.style.transition = 'opacity .3s ease';
+    bar.style.display = '';
+    requestAnimationFrame(() => { bar.style.opacity = '1'; updateChatFade(); });
+  } else {
+    bar.style.transition = 'opacity .3s ease';
+    bar.style.opacity = '0';
+    setTimeout(() => { bar.style.display = 'none'; updateChatFade(); }, 300);
+  }
+}
+
+
+// ── Streamer.bot WebSocket ────────────────────────────────────
+let reconnectDelay = 1000;
+
+function connect() {
+  const ws = new WebSocket(`ws://${CONFIG.host}:${CONFIG.port}/`);
+
+  ws.onopen = () => {
+    reconnectDelay = 1000;
+    const events = {
+      Twitch:  ['ChatMessage','Follow','Sub','ReSub','GiftSub','GiftBomb','Cheer','Raid','Reward','RewardRedemption'],
+      General: ['Custom'],
+    };
+    if (CONFIG.youtubeStreamerbot) {
+      events.YouTube = ['Message','SuperChat','NewMember','MemberMilestone'];
+    }
+    ws.send(JSON.stringify({ request: 'Subscribe', id: 'multichat', events }));
+  };
+
+  ws.onmessage = evt => { try { handleEvent(JSON.parse(evt.data)); } catch {} };
+
+  ws.onclose = () => {
+    setTimeout(connect, reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+  };
+}
+
+
+// ── YouTube chat panel ────────────────────────────────────────
+// The CSS below is injected into the YouTube live chat iframe.
+// It re-styles YouTube's own chat elements with speech bubbles,
+// pop-in animations, and a transparent background.
+// CSS injection works in OBS CEF; in regular browsers it is
+// blocked by cross-origin policy (the panel will still load,
+// just without custom styles).
+const YT_CSS = `
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap");
+
+ytd-sponsorships-live-chat-header-renderer *,
+yt-live-chat-paid-sticker-renderer *,
+yt-live-chat-membership-item-renderer *,
+yt-live-chat-paid-message-renderer *,
+yt-live-chat-text-message-renderer * {
+  font-family: "Noto Sans JP";
+  font-size: 16px !important;
+  font-style: normal !important;
+  font-weight: 700 !important;
+  line-height: 1.5 !important;
+  letter-spacing: 0.5px !important;
+}
+
+ytd-sponsorships-live-chat-header-renderer #message,
+yt-live-chat-paid-sticker-renderer #message,
+yt-live-chat-membership-item-renderer #message,
+yt-live-chat-membership-item-renderer #header-subtext,
+ytd-sponsorships-live-chat-header-renderer #primary-text,
+yt-live-chat-paid-message-renderer #message,
+yt-live-chat-text-message-renderer #message {
+  font-weight: 500 !important;
+}
+
+ytd-sponsorships-live-chat-header-renderer,
+yt-live-chat-paid-sticker-renderer,
+yt-live-chat-membership-item-renderer,
+yt-live-chat-paid-message-renderer,
+yt-live-chat-text-message-renderer {
+  animation: popInLeft 0.3s ease-out forwards;
+}
+
+@keyframes popInLeft {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(0); }
+  100% { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+
+ytd-sponsorships-live-chat-gift-purchase-announcement-renderer,
+yt-live-chat-membership-item-renderer,
+yt-live-chat-paid-sticker-renderer,
+yt-live-chat-paid-message-renderer,
+yt-live-chat-text-message-renderer {
+  padding-left: 16px !important;
+  padding-right: 16px !important;
+}
+
+yt-live-chat-text-message-renderer { flex-direction: row !important; grid-gap: 8px; }
+#content.yt-live-chat-text-message-renderer { position: relative; overflow: visible !important; display: block; }
+
+yt-live-chat-author-chip.yt-live-chat-text-message-renderer { justify-content: start !important; width: 100%; margin: auto; }
+
+yt-live-chat-text-message-renderer[author-type="owner"] #author-name,
+yt-live-chat-text-message-renderer[author-type="moderator"] #author-name,
+yt-live-chat-text-message-renderer[author-type="member"] #author-name,
+yt-live-chat-text-message-renderer #author-name {
+  display: block; width: fit-content; padding: 4px 12px !important;
+  border-radius: 18px !important;
+  background-color: var(--listener-name-bg) !important;
+  color: var(--listener-name) !important;
+  font-size: 12px !important; margin-bottom: 8px;
+}
+
+yt-live-chat-text-message-renderer[author-type="member"] #author-name {
+  background-color: var(--member-name-bg) !important;
+  color: var(--member-name) !important;
+  font-size: 12px !important;
+}
+
+yt-img-shadow#author-photo.yt-live-chat-text-message-renderer { margin-right: 0px; display: none; }
+#chat-badges.yt-live-chat-author-chip { display: block; }
+
+#message.yt-live-chat-text-message-renderer {
+  background-color: var(--listener-comment-bg) !important;
+  color: var(--listener-comment) !important;
+  border-radius: 30px;
+  border: 3px solid var(--listener-comment-border);
+  display: block !important; padding: 12px 20px;
+  width: fit-content !important; position: relative; overflow: visible; margin-right: auto;
+}
+
+#message.yt-live-chat-text-message-renderer::before {
+  content: ""; position: absolute; top: 4px; left: -3px; right: auto;
+  width: 21px; height: 21px; transform: rotate(-20deg) skew(20deg, 20deg);
+  background-color: var(--listener-comment-border);
+  border-top-left-radius: 7px; border-bottom-right-radius: 6px; z-index: -1;
+}
+
+#message.yt-live-chat-text-message-renderer::after {
+  content: ""; position: absolute; top: 7px; left: 1px; right: auto;
+  width: 18px; height: 18px; transform: rotate(-20deg) skew(20deg, 20deg);
+  background-color: var(--listener-comment-bg);
+  border-top-left-radius: 4px; border-bottom-right-radius: 20px; z-index: 0;
+}
+
+yt-live-chat-text-message-renderer[author-type="member"] #message.yt-live-chat-text-message-renderer {
+  background-color: var(--member-comment-bg) !important; color: var(--member-comment) !important;
+  border: 3px solid var(--member-comment-border); margin-right: auto;
+}
+
+yt-live-chat-text-message-renderer[author-type="member"] #message.yt-live-chat-text-message-renderer::before {
+  background-color: var(--member-comment-border);
+}
+
+yt-live-chat-text-message-renderer[author-type="member"] #message.yt-live-chat-text-message-renderer::after {
+  background-color: var(--listener-comment-bg);
+}
+
+yt-live-chat-paid-message-renderer #card.yt-live-chat-paid-message-renderer {
+  background-color: var(--superchat-comment-bg); border-radius: 13px; position: relative; width: 100%;
+}
+yt-live-chat-paid-message-renderer #header.yt-live-chat-paid-message-renderer {
+  background-color: var(--superchat-name-bg); color: var(--superchat-name);
+  padding: 12px 20px; border-radius: 10px 10px 0px 0px; position: relative;
+}
+yt-live-chat-author-chip[disable-highlighting] #author-name.yt-live-chat-author-chip { color: var(--superchat-name); }
+yt-live-chat-paid-message-renderer[show-only-header] #header.yt-live-chat-paid-message-renderer { border-radius: 10px; }
+yt-live-chat-paid-message-renderer[show-only-header] #content.yt-live-chat-paid-message-renderer { padding: 0; }
+yt-live-chat-paid-message-renderer #single-line.yt-live-chat-paid-message-renderer { display: flex; justify-content: space-between; }
+yt-live-chat-paid-message-renderer #single-line.yt-live-chat-paid-message-renderer span#chat-badges { display: flex; align-items: center; }
+yt-live-chat-paid-message-renderer #header-content-primary-column.yt-live-chat-paid-message-renderer { padding-right: 0px !important; }
+#purchase-amount-column.yt-live-chat-paid-message-renderer { text-wrap: nowrap; }
+yt-live-chat-paid-message-renderer #content.yt-live-chat-paid-message-renderer {
+  background-color: var(--superchat-comment-bg); color: var(--superchat-comment);
+  border-radius: 0px 0px 10px 10px; padding: 12px 20px;
+}
+#creator-heart-button.yt-live-chat-paid-message-renderer { display: none !important; }
+#gradient-container.yt-live-chat-paid-message-renderer { display: none !important; }
+yt-live-chat-paid-message-renderer[has-heart-button] #menu.yt-live-chat-paid-message-renderer { display: none !important; }
+#action-buttons.yt-live-chat-paid-message-renderer { display: none !important; }
+#before-content-buttons.yt-live-chat-text-message-renderer { display: none !important; }
+
+#sticker img { width: 56px !important; height: 56px !important; }
+
+yt-live-chat-paid-sticker-renderer:not([dashboard-money-feed]) #card.yt-live-chat-paid-sticker-renderer {
+  display: block; padding: 0px; border-radius: 10px; box-shadow: none; overflow: visible; position: relative;
+}
+yt-live-chat-paid-sticker-renderer:not([dashboard-money-feed]) #author-info.yt-live-chat-paid-sticker-renderer {
+  background-color: var(--superchat-name-bg); color: var(--superchat-name);
+  border-radius: 10px 10px 0px 0px; display: block; padding: 12px 20px !important;
+}
+#author-photo.yt-live-chat-paid-sticker-renderer { display: none !important; }
+#content-primary-column.yt-live-chat-paid-sticker-renderer { display: flex; justify-content: space-between; }
+yt-live-chat-paid-sticker-renderer:not([dashboard-money-feed]) #purchase-amount-chip.yt-live-chat-paid-sticker-renderer {
+  padding: 0; color: var(--superchat-name);
+}
+yt-live-chat-paid-sticker-renderer:not([dashboard-money-feed]) #sticker-container {
+  background-color: var(--superchat-comment-bg) !important; display: block;
+  padding: 12px 20px; border-radius: 0px 0px 10px 10px;
+}
+
+yt-live-chat-membership-item-renderer[show-only-header] #header.yt-live-chat-membership-item-renderer {
+  background-color: var(--membership-name-bg) !important; color: var(--membership-name);
+  padding: 0px; border-radius: 10px;
+}
+yt-live-chat-membership-item-renderer[show-only-header] div#header-content-inner-column { padding: 12px 20px; }
+yt-live-chat-membership-item-renderer[show-only-header] #header-subtext.yt-live-chat-membership-item-renderer {
+  background-color: var(--membership-name-bg); color: var(--membership-name);
+  padding: 0px 20px 12px; border-radius: 0px 0px 10px 10px; margin: 0;
+}
+#header.yt-live-chat-membership-item-renderer {
+  background-color: var(--membership-comment-bg); color: var(--membership-comment);
+  padding: 0px; border-radius: 10px 10px 0px 0px;
+}
+#content.yt-live-chat-membership-item-renderer {
+  background-color: var(--membership-comment-bg); color: var(--membership-comment);
+  padding: 12px 20px; border-radius: 0px 0px 10px 10px;
+}
+yt-live-chat-membership-item-renderer[has-primary-header-text] div#header-content-primary-column { width: 100%; }
+yt-live-chat-membership-item-renderer[has-primary-header-text] div#header-content-inner-column {
+  background-color: var(--membership-name-bg); color: var(--membership-name);
+  padding: 12px 20px 0px; border-radius: 10px 10px 0px 0px;
+}
+yt-live-chat-membership-item-renderer[has-primary-header-text]:not([dashboard-money-feed]) #header-subtext.yt-live-chat-membership-item-renderer {
+  background-color: var(--membership-name-bg); color: var(--membership-name);
+  padding: 6px 20px 12px; margin: 0;
+}
+#content.ytd-sponsorships-live-chat-header-renderer #author-name.member.yt-live-chat-author-chip {
+  display: block; background-color: var(--membership-name-bg); color: var(--membership-name) !important;
+  border-radius: 10px 10px 0px 0px; padding: 12px 20px; width: 100%;
+}
+#content.ytd-sponsorships-live-chat-header-renderer { padding: 0px; }
+#primary-text.ytd-sponsorships-live-chat-header-renderer {
+  background-color: var(--membership-name-bg); color: var(--membership-name);
+  border-radius: 0px 0px 10px 10px; padding: 0px 20px 12px;
+}
+#header.ytd-sponsorships-live-chat-header-renderer {
+  background-color: var(--membership-name-bg); color: var(--membership-name); border-radius: 10px;
+}
+.rhs-image.ytd-sponsorships-live-chat-header-renderer {
+  position: absolute; bottom: 50%; transform: translateY(50%); right: 20px;
+}
+ytd-sponsorships-live-chat-header-renderer img.yt-img-shadow { width: 80px; height: 80px; }
+#author-photo.ytd-sponsorships-live-chat-header-renderer { display: none; }
+
+#overlay-image.yt-live-chat-paid-message-renderer { top: 50%; transform: translateY(-50%); right: 100px; z-index: 2; width: 100px; }
+#content.yt-live-chat-paid-message-renderer img.yt-live-chat-paid-message-renderer { width: 18px !important; height: 18px !important; }
+.yt-live-chat-author-badge-renderer { width: 16px !important; height: 16px !important; }
+#author-photo.yt-live-chat-paid-message-renderer,
+#author-photo.yt-live-chat-membership-item-renderer { display: none !important; }
+yt-live-chat-author-badge-renderer[type=moderator],
+yt-live-chat-author-badge-renderer[type=verified] { display: none !important; }
+yt-live-chat-text-message-renderer #timestamp { display: none !important; }
+
+yt-live-chat-ticker-renderer { background-color: transparent !important; box-shadow: none !important; display: none !important; }
+yt-live-chat-renderer { visibility: hidden !important; }
+yt-live-chat-renderer * { visibility: initial !important; }
+yt-live-chat-item-list-renderer #items { overflow: hidden !important; }
+yt-live-chat-item-list-renderer #item-scroller { overflow: hidden !important; }
+
+yt-live-chat-text-message-renderer,
+yt-live-chat-text-message-renderer[is-highlighted],
+yt-live-chat-text-message-renderer[author-type="owner"],
+yt-live-chat-text-message-renderer[author-type="owner"][is-highlighted],
+yt-live-chat-text-message-renderer[author-type="moderator"],
+yt-live-chat-text-message-renderer[author-type="moderator"][is-highlighted],
+yt-live-chat-text-message-renderer[author-type="member"],
+yt-live-chat-text-message-renderer[author-type="member"][is-highlighted] { background-color: transparent !important; }
+
+div#action-panel.style-scope.yt-live-chat-renderer { display: none; }
+.mention.style-scope { background-color: unset; }
+yt-live-chat-upsell-dialog-renderer { display: none; }
+div#reaction-control-panel-overlay.yt-live-chat-renderer { display: none; }
+div#separator.yt-live-chat-renderer { display: none; }
+div#lower-bumper.yt-live-chat-paid-message-renderer { display: none; }
+ytd-sponsorships-live-chat-gift-redemption-announcement-renderer { display: none; }
+
+yt-live-chat-text-message-renderer a,
+yt-live-chat-membership-item-renderer a { text-decoration: none !important; }
+
+yt-live-chat-text-message-renderer[is-deleted],
+yt-live-chat-membership-item-renderer[is-deleted],
+yt-live-chat-moderation-message-renderer,
+yt-live-chat-auto-mod-message-renderer { display: none !important; }
+
+yt-live-chat-mode-change-message-renderer,
+yt-live-chat-viewer-engagement-message-renderer,
+yt-live-chat-server-error-message,
+yt-live-chat-banner-manager,
+yt-live-chat-restricted-participation-renderer { display: none !important; }
+
+#panel-pages, yt-live-chat-message-input-renderer { display: none !important; }
+yt-live-chat-header-renderer { display: none !important; }
+
+body { overflow: hidden; background-color: rgba(0,0,0,0); }
+`;
+
+function buildYtCss() {
+  const c = CONFIG.youtube.colors;
+  const vars = `:root {
+    --listener-name:           #ffffff;
+    --listener-name-bg:        ${c.listenerNameBg};
+    --member-name:             #ffffff;
+    --member-name-bg:          ${c.memberNameBg};
+    --listener-comment:        #333333;
+    --listener-comment-bg:     ${c.listenerCommentBg};
+    --listener-comment-border: ${c.listenerCommentBorder};
+    --member-comment:          #333333;
+    --member-comment-bg:       ${c.memberCommentBg};
+    --member-comment-border:   ${c.memberCommentBorder};
+    --superchat-name:          #ffffff;
+    --superchat-name-bg:       ${c.superchatNameBg};
+    --superchat-comment:       #ffffff;
+    --superchat-comment-bg:    ${c.superchatCommentBg};
+    --membership-name:         #ffffff;
+    --membership-name-bg:      ${c.membershipNameBg};
+    --membership-comment:      #ffffff;
+    --membership-comment-bg:   ${c.membershipCommentBg};
+  }`;
+  return vars + '\n' + YT_CSS;
+}
+
+function loadYoutubeChat() {
+  const vid = CONFIG.youtube.videoId
+    || new URLSearchParams(location.search).get('v')
+    || '';
+  if (!vid) {
+    document.getElementById('yt-panel').style.display = 'none';
+    console.log('[multichat] No YouTube videoId — panel hidden. Set CONFIG.youtube.videoId or add ?v=ID to the URL.');
+    return;
+  }
+  const frame = document.getElementById('yt-frame');
+  frame.addEventListener('load', () => {
+    try {
+      const doc   = frame.contentDocument;
+      const style = doc.createElement('style');
+      style.textContent = buildYtCss();
+      doc.head.appendChild(style);
+      console.log('[multichat] YouTube CSS injected into iframe');
+    } catch (e) {
+      console.warn('[multichat] CSS injection blocked by cross-origin policy. Works in OBS CEF; use the Custom CSS field in regular browsers.', e);
+    }
+  });
+  frame.src = `https://www.youtube.com/live_chat?is_popout=1&v=${encodeURIComponent(vid)}`;
+}
+
+
+// ── Chat fade — tracks the live bottom edge of #top-modules ──
+const chatCol = document.getElementById('chat-column');
+
+function updateChatFade() {
+  const modBottom = topModPanel.getBoundingClientRect().bottom;
+  const colTop    = chatCol.getBoundingClientRect().top;
+  const overlap   = Math.max(0, modBottom - colTop);
+  chatCol.style.setProperty('--chat-fade', overlap + 'px');
+}
+
+// Re-measure whenever the modules panel or chat column changes size
+const _fadeObserver = new ResizeObserver(updateChatFade);
+_fadeObserver.observe(topModPanel);
+_fadeObserver.observe(chatCol);
+
+
+// ── Spotify sticky bar ───────────────────────────────────────
+function initSpotifyBar() {
+  const sp = CONFIG.spotify;
+  if (!sp || !sp.enabled) return;
+
+  const nativeW = 450, nativeH = 170;
+  const scale   = CONFIG.chatWidth / nativeW;
+  const scaledH = Math.round(nativeH * scale);
+
+  const params = new URLSearchParams({
+    address:  sp.address  || CONFIG.host,
+    port:     String(sp.port || CONFIG.port),
+    autoHide: 'true',
+  });
+  if (sp.password) params.set('password', sp.password);
+
+  const bar = document.createElement('div');
+  bar.id = 'spotify-bar';
+  bar.style.height = scaledH + 'px';
+
+  const iframe = document.createElement('iframe');
+  iframe.id  = 'spotify-iframe';
+  iframe.src = sp.url + '?' + params.toString();
+  iframe.setAttribute('allowtransparency', 'true');
+  iframe.setAttribute('scrolling', 'no');
+  iframe.style.width           = nativeW + 'px';
+  iframe.style.height          = nativeH + 'px';
+  iframe.style.transform       = `scale(${scale})`;
+  iframe.style.transformOrigin = 'top left';
+
+  bar.appendChild(iframe);
+  topModPanel.insertBefore(bar, topModPanel.firstChild);
+}
+
+// ── Boot ─────────────────────────────────────────────────────
+applyConfig();
+applyYoutubePanel();
+initSpotifyBar();
+loadEmotes();
+loadAlertImages();
+connect();
+loadYoutubeChat();
+requestAnimationFrame(updateChatFade);
+
+
+// ── Simulation helpers ────────────────────────────────────────
+// DevTools console:
+//   sim.chat()           → Twitch chat
+//   sim.follow()         → follow alert
+//   sim.ytChat()         → YouTube message (in right column, only if youtubeStreamerbot: true)
+//   sim.ytSuperchat()    → YouTube superchat
+//   sim.ytMember()       → YouTube new member
+
+const _SIM_NAMES  = ['Viewer42','StreamFan','PurpleWitch','CyberCat','NeonFox','StarDust','LunarGlow'];
+const _SIM_MSGS   = ['hello! PogChamp','pog','LUL','nice stream!','hi chat','o7','Kappa Keepo','poggers'];
+const _SIM_COLORS = ['#f472b6','#a78bfa','#67e8f9','#fbbf24','#86efac','#e879f9','#93c5fd'];
+const _r          = arr => arr[Math.floor(Math.random() * arr.length)];
+
+function _makeRole(role) {
+  if (role === 'broadcaster' || role === 4) return 4;
+  if (role === 'mod'         || role === 3) return 3;
+  if (role === 'vip'         || role === 2) return 2;
+  return 0;
+}
+
+window.sim = {
+  chat(name, msg, role) {
+    name = name || _r(_SIM_NAMES); msg = msg || _r(_SIM_MSGS);
+    const r = _makeRole(role), sub = role === 'sub';
+    handleEvent({ event: { source: 'Twitch', type: 'ChatMessage' },
+      data: { message: { username: name.toLowerCase(), displayName: name, message: msg,
+        color: _r(_SIM_COLORS), role: r, subscriber: sub, userId: String(Math.floor(Math.random() * 1e9)),
+        emotes: [], badges: [] } } });
+  },
+  follow(name) {
+    name = name || _r(_SIM_NAMES);
+    handleEvent({ event: { source: 'Twitch', type: 'Follow' },
+      data: { displayName: name, userName: name.toLowerCase() } });
+  },
+  sub(name, tier) {
+    name = name || _r(_SIM_NAMES);
+    handleEvent({ event: { source: 'Twitch', type: 'Sub' },
+      data: { displayName: name, userName: name.toLowerCase(), tier: tier || 1000 } });
+  },
+  resub(name, months, tier) {
+    name = name || _r(_SIM_NAMES); months = months || (Math.floor(Math.random() * 23) + 2);
+    handleEvent({ event: { source: 'Twitch', type: 'ReSub' },
+      data: { displayName: name, userName: name.toLowerCase(), tier: tier || 1000, cumulativeMonths: months } });
+  },
+  gift(name, amount, tier) {
+    name = name || _r(_SIM_NAMES); amount = amount || 1;
+    handleEvent({ event: { source: 'Twitch', type: 'GiftBomb' },
+      data: { displayName: name, userName: name.toLowerCase(), tier: tier || 1000, totalSubsGifted: amount } });
+  },
+  cheer(name, bits) {
+    name = name || _r(_SIM_NAMES); bits = bits || 100;
+    handleEvent({ event: { source: 'Twitch', type: 'Cheer' },
+      data: { displayName: name, userName: name.toLowerCase(), bits, message: `Cheer${bits}` } });
+  },
+  raid(name, viewers) {
+    name = name || _r(_SIM_NAMES); viewers = viewers || (Math.floor(Math.random() * 190) + 10);
+    handleEvent({ event: { source: 'Twitch', type: 'Raid' },
+      data: { displayName: name, userName: name.toLowerCase(), viewerCount: viewers } });
+  },
+  redeem(name, rewardTitle, cost, userInput) {
+    const _REWARDS = ['Hydrate!', 'Highlight My Message', 'Pick a Song', 'Timeout Someone'];
+    name = name || _r(_SIM_NAMES); rewardTitle = rewardTitle || _r(_REWARDS);
+    cost = cost || _r([100, 250, 500, 1000, 5000]);
+    handleEvent({ event: { source: 'Twitch', type: 'Reward' },
+      data: { displayName: name, userName: name.toLowerCase(),
+        reward: { title: rewardTitle, cost }, userInput: userInput || '' } });
+  },
+  ytChat(name, msg, isMember) {
+    name = name || _r(_SIM_NAMES); msg = msg || _r(_SIM_MSGS);
+    handleEvent({ event: { source: 'YouTube', type: 'Message' },
+      data: { message: { displayName: name, username: name.toLowerCase(), message: msg, isMember: !!isMember } } });
+  },
+  ytSuperchat(name, amount, currency, msg) {
+    name = name || _r(_SIM_NAMES); amount = amount || _r([5, 10, 20, 50, 100]); currency = currency || 'USD ';
+    handleEvent({ event: { source: 'YouTube', type: 'SuperChat' },
+      data: { message: { displayName: name, username: name.toLowerCase(), amount, currency, message: msg || '' } } });
+  },
+  ytMember(name, tier) {
+    name = name || _r(_SIM_NAMES);
+    handleEvent({ event: { source: 'YouTube', type: 'NewMember' },
+      data: { message: { displayName: name, username: name.toLowerCase(), levelName: tier || 'Member' } } });
+  },
+  spam(count) {
+    count = count || 6;
+    for (let i = 0; i < count; i++) setTimeout(() => sim.chat(), i * 280);
+  },
+  all() {
+    const gap = 420;
+    sim.chat();
+    setTimeout(() => sim.follow(),      gap * 1);
+    setTimeout(() => sim.sub(),         gap * 2);
+    setTimeout(() => sim.cheer(),       gap * 3);
+    setTimeout(() => sim.raid(),        gap * 4);
+    setTimeout(() => sim.gift(),        gap * 5);
+    setTimeout(() => sim.resub(),       gap * 6);
+    setTimeout(() => sim.redeem(),      gap * 7);
+  },
+
+  mod(cmdLine) {
+    const space = cmdLine.indexOf(' ');
+    const cmd   = (space === -1 ? cmdLine : cmdLine.slice(0, space)).toLowerCase();
+    const rest  = space === -1 ? '' : cmdLine.slice(space + 1).trim();
+    parseCommand({ message: `!${cmd} ${rest}`.trim(), role: 4, userId: 'sim' });
+  },
+};
+
+if (CONFIG.testKeys) {
+  const K = CONFIG.testKeys;
+  document.addEventListener('keydown', e => {
+    if (!e.altKey) return;
+    const actions = {
+      [K.chat]:   () => sim.chat(),
+      [K.follow]: () => sim.follow(),
+      [K.sub]:    () => sim.sub(),
+      [K.resub]:  () => sim.resub(),
+      [K.gift]:   () => sim.gift(),
+      [K.cheer]:  () => sim.cheer(),
+      [K.raid]:   () => sim.raid(),
+      [K.redeem]: () => sim.redeem(),
+      [K.spam]:   () => sim.spam(),
+      [K.all]:    () => sim.all(),
+    };
+    // e.key returns special chars on Mac (Option key), so derive digit from e.code
+    const key = /^Digit\d$/.test(e.code) ? e.code[5] : e.key;
+    const fn = actions[key];
+    if (fn) { e.preventDefault(); fn(); }
+  });
+}
+</script>
+</body>
+</html>
